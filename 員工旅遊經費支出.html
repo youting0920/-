@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>公費記帳系統 (預繳制)</title>
+    <style>
+        body { font-family: "Segoe UI", sans-serif; background: #f0f2f5; padding: 20px; max-width: 900px; margin: 0 auto; color: #333; }
+        h2 { border-bottom: 2px solid #2c3e50; padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; color: #2c3e50; font-size: 1.2rem; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        
+        /* 儀表板樣式 */
+        .dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 10px; }
+        .stat-box { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; border: 1px solid #e9ecef; }
+        .stat-value { font-size: 1.5rem; font-weight: bold; margin-top: 5px; }
+        .stat-green { color: #28a745; }
+        .stat-red { color: #dc3545; }
+        .stat-blue { color: #007bff; }
+
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 0.9rem; }
+        input[type="text"], input[type="number"], select { width: 100%; padding: 10px; border: 1px solid #ced4da; border-radius: 5px; box-sizing: border-box; }
+        
+        button { border: none; padding: 8px 16px; border-radius: 5px; cursor: pointer; font-size: 14px; transition: 0.2s; }
+        .btn-primary { background: #3498db; color: white; }
+        .btn-primary:hover { background: #2980b9; }
+        .btn-danger { background: #e74c3c; color: white; }
+        .btn-danger:hover { background: #c0392b; }
+        .btn-edit { background: #f1c40f; color: #333; }
+        .btn-cancel { background: #95a5a6; color: white; display: none; }
+        
+        .checkbox-group { display: flex; flex-wrap: wrap; gap: 8px; }
+        .checkbox-group label { font-weight: normal; cursor: pointer; background: #eef2f7; padding: 6px 12px; border-radius: 20px; user-select: none; font-size: 0.9rem; }
+        .checkbox-group input { margin-right: 5px; }
+        .checkbox-group input:checked + span { font-weight: bold; color: #2980b9; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.95rem; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #eee; }
+        th { background-color: #f8f9fa; color: #666; font-weight: 600; }
+        
+        .highlight-edit { border: 2px solid #f1c40f; }
+        
+        /* 結算表格特別樣式 */
+        .balance-table td { font-weight: bold; }
+        .positive { color: #28a745; }
+        .negative { color: #dc3545; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h2>1. 公費設定與人員 <button class="btn-danger" onclick="clearAllData()" style="font-size:12px;">重置資料</button></h2>
+        
+        <div class="dashboard">
+            <div class="form-group">
+                <label>每人預繳金額 (元)</label>
+                <input type="number" id="depositAmount" placeholder="例如: 1500" onchange="saveData()">
+            </div>
+            <div class="form-group">
+                <label>新增人員 (姓名)</label>
+                <div style="display:flex; gap:5px;">
+                    <input type="text" id="newUserName" placeholder="輸入名字">
+                    <button class="btn-primary" onclick="addUser()">加入</button>
+                </div>
+            </div>
+        </div>
+        
+        <div id="userList" style="margin-top:10px; color:#666;">目前人員: 無</div>
+    </div>
+
+    <div class="card">
+        <h2>2. 財務概況 (總覽)</h2>
+        <div class="dashboard">
+            <div class="stat-box">
+                <div>總公費收入</div>
+                <div class="stat-value stat-blue" id="totalFundDisplay">$0</div>
+                <small id="totalFundDetail">(0人 x $0)</small>
+            </div>
+            <div class="stat-box">
+                <div>目前總支出</div>
+                <div class="stat-value stat-red" id="totalSpentDisplay">$0</div>
+            </div>
+            <div class="stat-box">
+                <div>剩餘公費 (現金)</div>
+                <div class="stat-value stat-green" id="remainingFundDisplay">$0</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card" id="inputCard">
+        <h2 id="formTitle">3. 新增支出紀錄</h2>
+        <input type="hidden" id="editId">
+
+        <div class="form-group">
+            <label>消費項目</label>
+            <input type="text" id="desc" placeholder="例如: 加油、晚餐、門票">
+        </div>
+        <div class="form-group">
+            <label>金額 (從公費扣除)</label>
+            <input type="number" id="amount" placeholder="0">
+        </div>
+        
+        <div class="form-group" style="display:none;"> 
+            <label>付款方式</label>
+            <input type="text" value="公費支出" disabled>
+        </div>
+
+        <div class="form-group">
+            <label>分攤對象 (誰使用了這筆錢?)</label>
+            <div style="display:flex; gap:10px; margin-bottom:5px;">
+                <button onclick="toggleAll(true)" style="background:#e2e6ea; color:black; font-size:12px; padding:4px 8px;">全選</button>
+                <button onclick="toggleAll(false)" style="background:#e2e6ea; color:black; font-size:12px; padding:4px 8px;">全取消</button>
+            </div>
+            <div id="splitterGroup" class="checkbox-group"></div>
+        </div>
+        
+        <div style="display:flex; gap:10px;">
+            <button id="submitBtn" class="btn-primary" onclick="handleTransactionSubmit()">新增支出</button>
+            <button id="cancelBtn" class="btn-cancel" onclick="cancelEdit()">取消修改</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>4. 支出明細列表</h2>
+        <table id="txTable">
+            <thead>
+                <tr>
+                    <th style="width:30%">項目</th>
+                    <th style="width:20%">金額</th>
+                    <th style="width:30%">分攤人數/對象</th>
+                    <th style="width:20%">操作</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>5. 個人結算 (多退少補)</h2>
+        <p style="color:#666; font-size:0.9rem;">這裡計算每個人實際「使用」了多少公費。如果 <b>餘額 > 0</b> 代表最後可以退錢；如果 <b>餘額 < 0</b> 代表他花超支了，要補繳。</p>
+        <table class="balance-table">
+            <thead>
+                <tr>
+                    <th>姓名</th>
+                    <th>預繳金額</th>
+                    <th>實際花費</th>
+                    <th>結算餘額 (退/補)</th>
+                </tr>
+            </thead>
+            <tbody id="balanceTableBody"></tbody>
+        </table>
+    </div>
+
+    <script>
+        // 初始化資料
+        let users = JSON.parse(localStorage.getItem('pool_users')) || [];
+        let transactions = JSON.parse(localStorage.getItem('pool_transactions')) || [];
+        let depositPerPerson = parseFloat(localStorage.getItem('pool_deposit')) || 0;
+
+        // 頁面載入
+        window.onload = function() {
+            document.getElementById('depositAmount').value = depositPerPerson || '';
+            updateUserUI();
+            renderTable();
+            calculateFund();
+        };
+
+        // --- 存檔 ---
+        function saveData() {
+            // 更新預繳金額
+            const val = document.getElementById('depositAmount').value;
+            depositPerPerson = val ? parseFloat(val) : 0;
+            
+            localStorage.setItem('pool_users', JSON.stringify(users));
+            localStorage.setItem('pool_transactions', JSON.stringify(transactions));
+            localStorage.setItem('pool_deposit', depositPerPerson);
+            
+            calculateFund(); // 數值改變時重新計算
+        }
+
+        function clearAllData() {
+            if(confirm("確定要刪除所有資料嗎？")) {
+                localStorage.clear();
+                location.reload(); 
+            }
+        }
+
+        // --- 人員管理 ---
+        function addUser() {
+            const nameInput = document.getElementById('newUserName');
+            const name = nameInput.value.trim();
+            if (!name) return alert("請輸入名字");
+            if (users.includes(name)) return alert("名字重複了");
+
+            users.push(name);
+            nameInput.value = '';
+            saveData();
+            updateUserUI();
+        }
+
+        function updateUserUI() {
+            document.getElementById('userList').innerText = users.length ? "成員 (" + users.length + "人): " + users.join("、") : "目前無成員";
+            
+            // 如果不在編輯模式，重繪 Checkbox
+            if(document.getElementById('editId').value === "") {
+                renderSplitterCheckboxes(users); 
+            }
+        }
+
+        function renderSplitterCheckboxes(selectedUsers) {
+            const splitterGroup = document.getElementById('splitterGroup');
+            splitterGroup.innerHTML = users.map(u => {
+                const isChecked = selectedUsers.includes(u) ? 'checked' : '';
+                return `<label><input type="checkbox" value="${u}" ${isChecked}><span>${u}</span></label>`;
+            }).join('');
+        }
+
+        function toggleAll(checked) {
+            const checkboxes = document.querySelectorAll('#splitterGroup input[type="checkbox"]');
+            checkboxes.forEach(cb => cb.checked = checked);
+        }
+
+        // --- 交易處理 ---
+        function handleTransactionSubmit() {
+            if (users.length < 1) return alert("請先新增人員");
+
+            const desc = document.getElementById('desc').value;
+            const amount = parseFloat(document.getElementById('amount').value);
+            const editId = document.getElementById('editId').value;
+            
+            const checkboxes = document.querySelectorAll('#splitterGroup input:checked');
+            const splitters = Array.from(checkboxes).map(cb => cb.value);
+
+            if (!desc || isNaN(amount) || splitters.length === 0) {
+                return alert("請填寫完整：項目、金額、並至少勾選一人分攤");
+            }
+
+            const record = {
+                id: editId ? parseInt(editId) : Date.now(),
+                desc, 
+                amount, 
+                splitters 
+            };
+
+            if (editId) {
+                const index = transactions.findIndex(t => t.id == editId);
+                if (index !== -1) transactions[index] = record;
+                alert("修改完成");
+                cancelEdit();
+            } else {
+                transactions.push(record);
+            }
+
+            saveData();
+            renderTable();
+            
+            // 清空
+            if (!editId) {
+                document.getElementById('desc').value = '';
+                document.getElementById('amount').value = '';
+                toggleAll(true); // 預設恢復全選
+            }
+        }
+
+        function editTransaction(id) {
+            const tx = transactions.find(t => t.id === id);
+            if (!tx) return;
+
+            document.getElementById('desc').value = tx.desc;
+            document.getElementById('amount').value = tx.amount;
+            renderSplitterCheckboxes(tx.splitters);
+            document.getElementById('editId').value = tx.id;
+
+            // UI 變更
+            document.getElementById('formTitle').innerText = "3. 修改支出紀錄";
+            document.getElementById('formTitle').style.color = "#d39e00";
+            document.getElementById('submitBtn').innerText = "儲存修改";
+            document.getElementById('submitBtn').className = "btn-edit";
+            document.getElementById('cancelBtn').style.display = "inline-block";
+            document.getElementById('inputCard').classList.add('highlight-edit');
+            document.getElementById('inputCard').scrollIntoView({behavior: 'smooth'});
+        }
+
+        function cancelEdit() {
+            document.getElementById('editId').value = "";
+            document.getElementById('desc').value = "";
+            document.getElementById('amount').value = "";
+            
+            document.getElementById('formTitle').innerText = "3. 新增支出紀錄";
+            document.getElementById('formTitle').style.color = "#2c3e50";
+            document.getElementById('submitBtn').innerText = "新增支出";
+            document.getElementById('submitBtn').className = "btn-primary";
+            document.getElementById('cancelBtn').style.display = "none";
+            document.getElementById('inputCard').classList.remove('highlight-edit');
+            
+            renderSplitterCheckboxes(users);
+        }
+
+        function deleteTransaction(id) {
+            if(confirm("確定刪除此筆支出？")) {
+                transactions = transactions.filter(t => t.id !== id);
+                saveData();
+                renderTable();
+                if (document.getElementById('editId').value == id) cancelEdit();
+            }
+        }
+
+        function renderTable() {
+            const tbody = document.querySelector('#txTable tbody');
+            tbody.innerHTML = transactions.map((t) => {
+                // 簡化顯示分攤人
+                let splitDisplay = t.splitters.length === users.length ? "全員分攤" : t.splitters.join("、");
+                if (t.splitters.length > 3 && t.splitters.length !== users.length) {
+                    splitDisplay = `${t.splitters[0]}...等 ${t.splitters.length} 人`;
+                }
+
+                return `
+                <tr>
+                    <td>${t.desc}</td>
+                    <td>$${t.amount}</td>
+                    <td><small>${splitDisplay}</small></td>
+                    <td>
+                        <button class="btn-edit" onclick="editTransaction(${t.id})">修</button>
+                        <button class="btn-danger" onclick="deleteTransaction(${t.id})">刪</button>
+                    </td>
+                </tr>
+            `}).join('');
+        }
+
+        // --- 核心計算 (公費邏輯) ---
+        function calculateFund() {
+            const totalCollected = users.length * depositPerPerson;
+            let totalSpent = 0;
+            let userSpending = {}; // 紀錄每個人花了多少公費
+
+            users.forEach(u => userSpending[u] = 0);
+
+            transactions.forEach(t => {
+                totalSpent += t.amount;
+                const splitCount = t.splitters.length;
+                if(splitCount > 0) {
+                    const amountPerPerson = t.amount / splitCount;
+                    t.splitters.forEach(u => {
+                        if(userSpending[u] !== undefined) {
+                            userSpending[u] += amountPerPerson;
+                        }
+                    });
+                }
+            });
+
+            const remainingFund = totalCollected - totalSpent;
+
+            // 更新儀表板
+            document.getElementById('totalFundDisplay').innerText = `$${totalCollected.toLocaleString()}`;
+            document.getElementById('totalFundDetail').innerText = `(${users.length}人 x $${depositPerPerson})`;
+            document.getElementById('totalSpentDisplay').innerText = `$${totalSpent.toLocaleString()}`;
+            document.getElementById('remainingFundDisplay').innerText = `$${remainingFund.toLocaleString()}`;
+
+            // 渲染個人結算表
+            const balanceBody = document.getElementById('balanceTableBody');
+            balanceBody.innerHTML = users.map(u => {
+                const spent = userSpending[u];
+                const balance = depositPerPerson - spent; // 剩餘 = 預繳 - 花費
+                const balanceClass = balance >= 0 ? 'positive' : 'negative';
+                const balanceText = balance >= 0 ? `應退 $${Math.round(balance)}` : `需補繳 $${Math.round(Math.abs(balance))}`;
+
+                return `
+                    <tr>
+                        <td>${u}</td>
+                        <td>$${depositPerPerson}</td>
+                        <td>$${Math.round(spent)}</td>
+                        <td class="${balanceClass}">${balanceText}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+    </script>
+</body>
+</html>
